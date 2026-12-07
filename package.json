@@ -1,0 +1,23 @@
+{
+  "name": "sbitar36",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Open-city hospital game: drive to work, then operate with your bare hands via webcam hand tracking.",
+  "scripts": {
+    "art": "node scripts/fetch-art.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "build:web": "vite build --mode web"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.0.0",
+    "vitest": "^3.0.0"
+  }
+}

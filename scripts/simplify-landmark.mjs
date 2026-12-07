@@ -1,0 +1,11 @@
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { weld, simplify, meshopt, prune, dedup } from '@gltf-transform/functions';
+import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': (await import('meshoptimizer')).MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+const doc = await io.read(process.argv[2]);
+let before = 0; for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) before += p.getIndices() ? p.getIndices().getCount() / 3 : p.getAttribute('POSITION').getCount() / 3;
+await doc.transform(dedup({ propertyTypes: ['Accessor', 'Mesh', 'Texture'] }), weld({ tolerance: 0.0005 }), simplify({ simplifier: MeshoptSimplifier, ratio: +process.argv[4], error: 0.002 }), prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+let after = 0; for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) after += p.getIndices() ? p.getIndices().getCount() / 3 : p.getAttribute('POSITION').getCount() / 3;
+await io.write(process.argv[3], doc); console.log('tris', before, '->', after);
