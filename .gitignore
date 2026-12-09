@@ -5,3 +5,4 @@ art-raw/
 .DS_Store
 .sync.zip
 src/home/raw/
+unreal/blender/*.blend1
