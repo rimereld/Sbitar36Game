@@ -10,6 +10,7 @@ import { Traffic, Pedestrians } from '../world/npcs.js';
 import { TrafficLights } from '../world/trafficLights.js';
 import { Streamer } from '../world/streaming.js';
 import { districtZone, hasDistrict, DISTRICT } from '../world/district.js';
+import { newVitals, damage, addHeat, tickVitals } from '../core/vitals.js';
 import { collideBoxes, collideCircle, stepCar, stepWalker, bounce } from '../world/physics.js';
 import { clock, applyEffects } from '../core/career.js';
 import { avatarById } from '../data/avatars.js';
@@ -20,6 +21,7 @@ import { CprUI } from '../cpr/cprUI.js';
 import { audio } from '../core/audio.js';
 import { loadLandmark, LANDMARK } from '../world/landmark.js';
 import { CityMap } from '../ui/cityMap.js';
+import { parseTime } from '../world/daylight.js';
 
 /** Built once and reused every morning (keeps traffic and people alive between days). */
 export function getWorld(game) {
@@ -32,7 +34,7 @@ export function getWorld(game) {
   const streamer = new Streamer();
   for (const cell of cityGroup.userData.cells) streamer.addCell(cell, cell.userData.x, cell.userData.z, 430);
   if (hasDistrict()) streamer.addZone(districtZone(scene, city.colliders));
-  const world = { scene, env, traffic, peds, lights, streamer, city, clockT: 0, crossing: [], hospitalFx: cityGroup.userData.hospital };
+  const world = { scene, env, traffic, peds, lights, streamer, city, clockT: 0, crossing: [], hospitalFx: cityGroup.userData.hospital, lampMat: cityGroup.userData.lampMat };
   loadLandmark(scene).then(r => { world.landmark = r; }); // Tower Bridge in the bay, loads in the background
   return (game.cache.city = world);
 }
@@ -94,6 +96,7 @@ export class CityScene {
     if (!g.shift.waypoint && !g.shift.arrival) { const h = this.places[0]; g.shift.waypoint = { id: h.id, name: h.name, color: h.color, x: h.x, z: h.z, park: h.park }; }
 
     const shift = g.shift;
+    shift.vitals ||= newVitals();
     this.setupRoadside(shift.roadside);
     this.hud.querySelector('.hday').textContent = shift.title;
     this.objective(this.mode === 'foot' ? 'Get in your car' : '');
@@ -201,11 +204,21 @@ export class CityScene {
       this.steerVis += ((ctl.steer || 0) * 0.45 - this.steerVis) * Math.min(1, dt * 8);
       const pre = { x: car.x, z: car.z };
       collideBoxes(car, 1.9, this.city.colliders);
-      for (const t of this.traffic.cars) if (collideCircle(car, 2, t, 2) > 0.2) t.v = 0;
+      let hitCar = false;
+      for (const t of this.traffic.cars) if (collideCircle(car, 2, t, 2) > 0.2) { t.v = 0; hitCar = true; }
       const impact = bounce(car, pre);
       let crash = impact > 7;
       car.x = Math.max(-210, Math.min(SIZE + 40, car.x)); car.z = Math.max(-40, Math.min(SIZE + ROAD / 2 + 30, car.z));
-      if (crash && this.crashT <= 0) { this.crashT = 2; audio.buzz(); g.career.money = Math.max(0, g.career.money - 50); this.toast('Crash! Repairs cost 50 MAD. Drive carefully, doctor.'); }
+      if (crash && this.crashT <= 0) {
+        this.crashT = 2; audio.buzz(); g.career.money = Math.max(0, g.career.money - 50); this.toast('Crash! Repairs cost 50 MAD. Drive carefully, doctor.');
+        if (damage(sh.vitals, (impact - 5) * 3)) this.blackout();
+        addHeat(sh.vitals, hitCar ? 1 : 0.3);
+      }
+      // brushing past someone on foot at speed draws attention fast
+      if (Math.abs(car.speed) > 6) for (const p of this.peds.people) {
+        if ((p.nearT || 0) > this.t || Math.hypot(p.x - car.x, p.z - car.z) > 2.2) continue;
+        p.nearT = this.t + 4; addHeat(sh.vitals, 1.5); audio.buzz(); this.toast('That was close! Watch the pedestrians.');
+      }
       audio.setEngine(Math.min(1, Math.abs(car.speed) / 30));
       audio.setSkid(Math.max(0, Math.abs(car.slip || 0) - 2.5) / 6);
       me.root.visible = false;
@@ -213,6 +226,7 @@ export class CityScene {
       this.interactCar();
     }
     this.crashT -= dt;
+    tickVitals(sh.vitals, busy ? 0 : dt, { inCar: this.mode === 'car', speedKmh: Math.abs(car.speed) * 3.6 });
     this.carMesh.group.position.set(car.x, 0, car.z); this.carMesh.group.rotation.y = car.heading; spinWheels(this.carMesh.wheels, car.speed, dt);
     // body roll in corners, pitch under braking/acceleration
     const g0 = this.carMesh.group; g0.rotation.order = 'YXZ';
@@ -244,6 +258,9 @@ export class CityScene {
     if (wp && (wp.id === 'pin' || wp.id === 'beach') && Math.hypot(focus.x - wp.x, focus.z - wp.z) < 12) { this.toast(`You’ve arrived: ${wp.name}`); sh.waypoint = null; }
     this.updateAmbulance(dt);
     this.env.follow(focus);
+    // day/night follows the game clock; ?time=21:30 in the URL pins it for testing the look
+    this.timeOverride ??= parseTime(new URLSearchParams(location.search).get('time'));
+    this.env.setTime(this.timeOverride ?? sh.clock, { lampMat: this.lampMat });
     this.updateCamera(dt);
     this.drawHud(dt);
   }
@@ -278,6 +295,12 @@ export class CityScene {
     return left ? `${left} thing${left > 1 ? 's' : ''} left to do today · press M to plan` : 'All done. Press M and head home to sleep.';
   }
   nearPlace() { return this.places.find(p => p.id !== 'hospital' && p.id !== 'beach' && Math.hypot(this.p.x - p.x, this.p.z - p.z) < 2.8); }
+  /** Health ran out: the paramedics patch you up and send the bill. */
+  blackout() {
+    const v = this.game.shift.vitals, c = this.game.career;
+    v.health = 50; v.heat = 0; c.money = Math.max(0, c.money - 150);
+    this.toast('You blacked out. The paramedics patched you up: 150 MAD.', 4200);
+  }
   saveState() { this.game.cityState = { car: { x: this.car.x, z: this.car.z, heading: this.car.heading, speed: 0 }, p: { x: this.p.x, z: this.p.z } }; }
   enterPlace(id) {
     this.saveState(); audio.setEngine(-1); audio.stopSiren(); audio.tick();
