@@ -302,6 +302,7 @@ export function buildCity(scene, city) {
 
   // ---- Sbitar 36 hospital (Art Deco + Moorish entrance, see hospital.js)
   group.userData.hospital = buildHospital(group, city, roofMat);
+  group.userData.lampMat = bulbM; // the day/night cycle switches the street lamps on at dusk
   { const H = city.hospital, tw = H.tower, tH = Math.max(tw.h, 26);
     const cross = signMesh('+', { w: 5, h: 5, bg: '#d82f2f', font: '900 600px Arial' }); cross.position.set((tw.x0 + tw.x1) / 2, tH - 4, tw.z1 + 0.45); group.add(cross);
     // visitor parking on the west side of the forecourt

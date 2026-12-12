@@ -5,6 +5,7 @@ import { Input } from './core/input.js';
 import { loadCareer, saveCareer } from './core/save.js';
 import { DRIVE_START, surgeryReward, applyEffects, freePlayDay } from './core/career.js';
 import { errandsFor } from './data/errands.js';
+import { newVitals } from './core/vitals.js';
 import { GameHud } from './ui/gameHud.js';
 import { Missions, missionFor } from './core/missions.js';
 import { grant } from './core/progress.js';
@@ -133,7 +134,7 @@ export class Game {
       clock: DRIVE_START, arrival: null, excused: false, dark: !!story?.dark, talked: {},
       roadside: plan.roadside === true ? 'random' : plan.roadside,
       missions: plan.missions.map(m => ({ ...m, result: null })),
-      errands: errandsFor(c.day), bought: []
+      errands: errandsFor(c.day), bought: [], vitals: newVitals()
     };
     this.shift.mission = missionFor(c.day, this.shift);
     c.inv ||= [];
